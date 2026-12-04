@@ -110,6 +110,30 @@ func (profile localBrowserProfile) configureLauncher(launch *launcher.Launcher) 
 	}
 }
 
+var quietBrowserDisabledFeatures = []string{
+	"AutofillServerCommunication",
+	"NetworkTimeServiceQuerying",
+	"OptimizationHints",
+	"OptimizationGuideModelDownloading",
+	"MediaRouter",
+	"DialMediaRouteProvider",
+	"Translate",
+	"CertificateTransparencyComponentUpdater",
+	"InterestFeedContentSuggestions",
+}
+
+// disableBrowserBackgroundRequests 抑制 Chromium 自身发往 Google 后台服务的联网请求，
+// 避免在代理采集或隔离环境下混入与目标页面无关的外部流量。
+// gaia-url 使用端口 0，让 Gaia 后台检查在进入代理前就被 Chromium 端口校验拦截。
+func disableBrowserBackgroundRequests(launch *launcher.Launcher) {
+	launch.Set("disable-background-networking").
+		Set("disable-component-update").
+		Set("disable-domain-reliability").
+		Set("component-updater", "url-source=about:blank").
+		Set("gaia-url", "https://0.0.0.0:0").
+		Set("disable-features", quietBrowserDisabledFeatures...)
+}
+
 func (profile localBrowserProfile) cleanupFailedLaunch(launch *launcher.Launcher) {
 	if !profile.owned {
 		return

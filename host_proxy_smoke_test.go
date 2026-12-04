@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,5 +133,87 @@ func TestRealOperationCancellationPreservesSession(t *testing.T) {
 	result, err := page.Evaluate(context.Background(), `document.cookie`, EvaluateOptions{})
 	if err != nil || !strings.Contains(string(result.Value), "retained=yes") {
 		t.Fatalf("Cookie 现场丢失: %s %v", result.Value, err)
+	}
+}
+
+func TestRealHostProxyCapturesNoBrowserBackgroundTraffic(t *testing.T) {
+	var targetCalls atomic.Int64
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetCalls.Add(1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, `<!doctype html><html><head><title>Login</title></head><body><form action="/login" method="post"><input name="username" type="text"><input name="password" type="password"><input name="email" type="email"><button type="submit">Login</button></form></body></html>`)
+	}))
+	defer target.Close()
+	destination, err := url.Parse(target.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var unexpected []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect || r.Host != destination.Host {
+			mu.Lock()
+			unexpected = append(unexpected, r.Method+" "+r.Host+" "+r.URL.String())
+			mu.Unlock()
+			http.Error(w, "unexpected background request", http.StatusBadGateway)
+			return
+		}
+		if r.Header.Get("Proxy-Authorization") != "Basic "+base64.StdEncoding.EncodeToString([]byte("sdk:secret")) {
+			w.Header().Set("Proxy-Authenticate", `Basic realm="fixture"`)
+			w.WriteHeader(http.StatusProxyAuthRequired)
+			return
+		}
+		upstreamReq, err := http.NewRequestWithContext(r.Context(), r.Method, target.URL+r.URL.RequestURI(), r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		resp, err := http.DefaultTransport.RoundTrip(upstreamReq)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		for k, vals := range resp.Header {
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer proxy.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	configured := strings.Replace(proxy.URL, "://", "://sdk:secret@", 1)
+	sessionValue, err := NewSession(ctx, SessionConfig{
+		Proxy:                   configured,
+		ProxyBypassList:         []string{"<-loopback>"},
+		IgnoreCertificateErrors: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sessionValue.Close()
+
+	page, err := sessionValue.NewPage(ctx, PageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := page.Navigate(ctx, target.URL+"/login"); err != nil {
+		t.Fatalf("导航目标表单页失败: %v", err)
+	}
+	// 等待浏览器表单解析与启动后异步后台任务窗口。
+	time.Sleep(3 * time.Second)
+
+	if targetCalls.Load() == 0 {
+		t.Fatal("目标站点未收到经代理转发的页面请求")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(unexpected) > 0 {
+		t.Fatalf("代理捕获到浏览器自带后台请求：%v", unexpected)
 	}
 }

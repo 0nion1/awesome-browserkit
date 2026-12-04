@@ -143,11 +143,11 @@ func TestDisableBrowserBackgroundRequestsSetsQuietFlags(t *testing.T) {
 	profile.configureLauncher(launch)
 	disableBrowserBackgroundRequests(launch)
 
-	if !launch.Has("disable-background-networking") || !launch.Has("disable-component-update") || !launch.Has("disable-domain-reliability") {
+	if !launch.Has("disable-background-networking") || !launch.Has("disable-component-update") || !launch.Has("disable-domain-reliability") || !launch.Has("disable-search-engine-choice-screen") || !launch.Has("no-pings") {
 		t.Fatalf("缺少禁用后台联网的基础参数：%v", launch.FormatArgs())
 	}
-	if launch.Get("component-updater") != "url-source=about:blank" || launch.Get("gaia-url") != "https://0.0.0.0:0" {
-		t.Fatalf("组件更新或 Gaia 静音参数不正确：%v", launch.FormatArgs())
+	if launch.Get("component-updater") != "url-source=about:blank" || launch.Get("gaia-url") != "https://0.0.0.0:0" || launch.Get("google-base-url") != "https://0.0.0.0:0" || launch.Get("variations-server-url") != "https://0.0.0.0:0" {
+		t.Fatalf("组件更新或 Google 后台服务静音参数不正确：%v", launch.FormatArgs())
 	}
 	features, hasFeatures := launch.GetFlags("disable-features")
 	if !hasFeatures || len(features) != len(quietBrowserDisabledFeatures) {

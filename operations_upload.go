@@ -15,7 +15,8 @@ func (manager *Manager) UploadFile(ctx context.Context, request UploadFileReques
 	if err := contextErr(ctx); err != nil {
 		return UploadFileResponse{}, err
 	}
-	if manager.config.UploadDir == "" {
+	uploadDirs := manager.config.uploadDirs()
+	if len(uploadDirs) == 0 {
 		return UploadFileResponse{}, browserError("upload_blocked", "宿主未启用文件上传", "配置 UploadDir 后重试", true)
 	}
 	if err := requirePage(request.SessionID, request.PageID, "browserUploadFile"); err != nil {
@@ -43,6 +44,9 @@ func (manager *Manager) UploadFile(ctx context.Context, request UploadFileReques
 		return UploadFileResponse{}, err
 	}
 	defer unlock()
+	if dialogs := pendingPageDialogs(currentPage.page); len(dialogs) > 0 {
+		return UploadFileResponse{SessionID: current.id, PageID: currentPage.id, Dialogs: dialogs}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+	}
 	current.mu.Lock()
 	refErr := validatePageRef(currentPage, request.Ref, request.Revision)
 	current.mu.Unlock()
@@ -56,7 +60,7 @@ func (manager *Manager) UploadFile(ctx context.Context, request UploadFileReques
 		if err := contextErr(ctx); err != nil {
 			return UploadFileResponse{}, err
 		}
-		resolved, file, err := validateUploadFile(manager.config.UploadDir, path)
+		resolved, file, err := validateUploadFileInDirs(uploadDirs, path)
 		if err != nil {
 			return UploadFileResponse{}, err
 		}
@@ -88,6 +92,10 @@ func (manager *Manager) UploadFile(ctx context.Context, request UploadFileReques
 }
 
 func validateUploadFile(dir, path string) (string, UploadedFile, error) {
+	return validateUploadFileInDirs([]string{dir}, path)
+}
+
+func validateUploadFileInDirs(dirs []string, path string) (string, UploadedFile, error) {
 	if !filepath.IsAbs(path) {
 		return "", UploadedFile{}, errors.New("browserUploadFile 需要绝对文件路径")
 	}
@@ -95,8 +103,18 @@ func validateUploadFile(dir, path string) (string, UploadedFile, error) {
 	if err != nil {
 		return "", UploadedFile{}, browserError("upload_file_not_found", "上传文件不存在", "检查文件路径", true)
 	}
-	relative, err := filepath.Rel(dir, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || relative == "." {
+	allowed := false
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		relative, relErr := filepath.Rel(dir, resolved)
+		if relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && relative != "." {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
 		return "", UploadedFile{}, browserError("upload_path_blocked", "文件不在授权上传目录内", "选择 UploadDir 中的文件", true)
 	}
 	info, err := os.Stat(resolved)

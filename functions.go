@@ -29,7 +29,7 @@ func (manager *Manager) Functions() []Function {
 	}
 	functions := []Function{
 		{Name: "browserOpen", Description: "启动浏览器 session 并打开 HTTP/HTTPS 页面；默认总计等待最多 3 秒加载并进入空闲，随后返回 session_id、page_id、当前 snapshot 和 load_status（loaded、timeout 或 download）；download 表示开始下载且保留页面，使用 browserDownload 查询；超时不要重复打开。需要图片时再调用 browserScreenshot。", Handler: manager.openFunction},
-		{Name: "browserTabs", Description: "管理 Tab：action=list/activate/close/new/reload，省略为 list；activate/close/reload 需要 page_id。", Handler: manager.tabActionFunction},
+		{Name: "browserTabs", Description: "管理 Tab：action=list/activate/close/new/reload，省略为 list；activate/close/reload 需要 page_id。", Handler: manager.TabAction},
 		{Name: "browserNavigate", Description: "在已有页面打开 url，或用 direction=back/forward/reload 导航；url 与 direction 二选一。默认总计等待最多 3 秒加载并进入空闲，随后返回当前 snapshot 和 load_status（loaded、timeout 或 download）；download 表示开始下载且保留页面，使用 browserDownload 查询；超时不要重复导航。需要图片时再调用 browserScreenshot。", Handler: manager.Navigate},
 		{Name: "browserSnapshot", Description: "返回页面文本、控件状态和绑定 revision 的 ref；含 disabled/checked/value/readonly/id/placeholder 等，敏感值除外并按码点截断；跨域 iframe 的正文以 [frame URL] 标注，其控件会给出 f 前缀 ref；同站点与跨站 OOPIF 都支持。省略 page_id 用当前 Tab；max_chars/max_elements/offset 分页，下一页用 next_offset。视觉任务建议同时设置 include_screenshot=true 和 screenshot_grid=true，一次取得页面结构和带坐标的截图；截图已随结果返回，不要紧接着重复 browserScreenshot。ref 只在同一 page_id 和 revision 内有效。", Handler: manager.Snapshot},
 		{Name: "browserHandleDialog", Description: "处理 browserSnapshot 返回的当前 JavaScript 弹窗；使用 dialogs[0] 的 id，并按 options 选择 accept 或 dismiss。prompt 接受时可填写 prompt_text。处理成功后页面才会继续执行。", Handler: manager.HandleDialog},
@@ -66,7 +66,7 @@ func (manager *Manager) Functions() []Function {
 		functions = append(functions, Function{Name: "browserEvaluate", Description: "在页面 console 执行 JavaScript 并返回有限 JSON；用表达式或 IIFE，不要写顶层 return 或顶层 await（await 需放进 async 函数），返回 Promise 会自动等待。", Handler: manager.Evaluate})
 		functions = append(functions, Function{Name: "sequenceScript", Description: "显式执行并记录一个脚本候选；支持 action 和必须返回 true 的 assertion，只在启用 JavaScript 能力时提供。", Handler: manager.ExecuteSequenceScript})
 	}
-	if manager.config.UploadDir != "" {
+	if len(manager.config.uploadDirs()) > 0 {
 		functions = append(functions, Function{Name: "browserUploadFile", Description: "把 UploadDir 内的文件设置到原生文件输入框。需要 ref、revision 和绝对路径 path 或 paths；chooser=true 时点击 ref 打开文件选择器。每个文件限 10 MiB。", Handler: manager.UploadFile})
 	}
 	if manager.config.DownloadDir != "" {
@@ -94,6 +94,11 @@ func (manager *Manager) openFunction(ctx context.Context, request OpenRequest) (
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return manager.Open(ctx, request)
+}
+
+// TabAction 按显式 session_id 执行 Tab 管理操作（list/activate/close/new/reload）。
+func (manager *Manager) TabAction(ctx context.Context, request TabActionRequest) (TabActionResponse, error) {
+	return manager.tabActionFunction(ctx, request)
 }
 
 // 宿主 UI 可以省略目标；模型函数必须明确 session，避免误操作另一个会话。

@@ -73,6 +73,9 @@ func (manager *Manager) Download(ctx context.Context, request DownloadRequest) (
 		if getErr != nil {
 			return DownloadResponse{}, getErr
 		}
+		if pendingPageDialog(currentPage.page) != nil {
+			return DownloadResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+		}
 		downloader, ok := currentPage.page.(DownloadPage)
 		if !ok {
 			return DownloadResponse{}, browserError("download_unsupported", "当前页面不支持触发下载", "使用支持 DownloadPage 的 Browser Factory", true)

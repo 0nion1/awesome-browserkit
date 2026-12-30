@@ -45,6 +45,22 @@ func (manager *Manager) Act(ctx context.Context, request ActRequest) (ActRespons
 			return ActResponse{SessionID: request.SessionID, PageID: request.PageID, FailedStep: index + 1, Steps: []ActStepResult{result}}, nil
 		}
 	}
+	initial, initialPage, err := manager.get(ctx, request.SessionID, request.PageID)
+	if err != nil {
+		return ActResponse{}, err
+	}
+	if dialogs := pendingPageDialogs(initialPage.page); len(dialogs) > 0 {
+		dialogErr := newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+		result := ActStepResult{Index: 0, Op: request.Steps[0].Op}
+		fillStepError(&result, dialogErr, ctx.Err() != nil)
+		return ActResponse{
+			SessionID:  request.SessionID,
+			PageID:     request.PageID,
+			FailedStep: 1,
+			Steps:      []ActStepResult{result},
+			Dialogs:    dialogs,
+		}, nil
+	}
 	if index, err := manager.preflightActRefs(ctx, request); err != nil {
 		if index < 0 {
 			return ActResponse{}, err
@@ -60,10 +76,6 @@ func (manager *Manager) Act(ctx context.Context, request ActRequest) (ActRespons
 		result := ActStepResult{Index: index, Op: request.Steps[index].Op}
 		fillStepError(&result, err, ctx.Err() != nil)
 		return ActResponse{SessionID: request.SessionID, PageID: request.PageID, FailedStep: index + 1, Steps: []ActStepResult{result}}, nil
-	}
-	initial, _, err := manager.get(ctx, request.SessionID, request.PageID)
-	if err != nil {
-		return ActResponse{}, err
 	}
 	initial.mu.Lock()
 	beforeActive := initial.activeTab

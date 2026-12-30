@@ -448,7 +448,8 @@ type UploadFileResponse struct {
 	// Snapshot 是操作完成后被操作页面的最新快照。
 	Snapshot *SnapshotResponse `json:"snapshot,omitempty"`
 	// SnapshotError 表示附加快照失败；操作已完成，只需重新读取页面，不应重放操作。
-	SnapshotError string `json:"snapshot_error,omitempty"`
+	SnapshotError string   `json:"snapshot_error,omitempty"`
+	Dialogs       []Dialog `json:"dialogs,omitempty"`
 }
 
 // DownloadRequest 是 browserDownload 的输入。

@@ -60,8 +60,12 @@ type Config struct {
 	// MaxTabsPerSession 限制单个浏览器 session 的网页 Tab 数量；零值为 16。
 	MaxTabsPerSession int
 	ScreenshotDir     string
-	// UploadDir 限制 browserUploadFile 可读取的本地文件目录；留空时不暴露该函数。
+	// DisableScreenshotFile 为 true 时截图仅在内存 Data 中返回，不落盘写入临时 PNG 文件。
+	DisableScreenshotFile bool
+	// UploadDir 限制 browserUploadFile 可读取的本地文件目录；与 UploadDirs 合并生效，均为空时不暴露该函数。
 	UploadDir string
+	// UploadDirs 限制 browserUploadFile 可读取的多个本地文件目录；与 UploadDir 合并去重。
+	UploadDirs []string
 	// DownloadDir 是 browserDownload 保存文件的本地目录；留空时不暴露该函数。
 	DownloadDir string
 	// DownloadMaxBytes 限制每个下载的字节数；零值不限大小。
@@ -197,19 +201,42 @@ func (config Config) normalized() (Config, error) {
 		config.Factory = NewSession
 	}
 	config.Session.requestPolicy = newBrowserNetworkPolicy(config.AllowPrivateNetwork, config.AllowedOrigins, config.DNSResolver)
-	if config.ScreenshotDir == "" {
+	if config.ScreenshotDir == "" && !config.DisableScreenshotFile {
 		config.ScreenshotDir = filepath.Join(os.TempDir(), "browserkit-browser")
 	}
-	if config.UploadDir != "" {
-		resolved, err := filepath.EvalSymlinks(config.UploadDir)
-		if err != nil {
-			return Config{}, fmt.Errorf("Browser UploadDir 无效: %w", err)
+	var rawUploadDirs []string
+	if strings.TrimSpace(config.UploadDir) != "" {
+		rawUploadDirs = append(rawUploadDirs, config.UploadDir)
+	}
+	rawUploadDirs = append(rawUploadDirs, config.UploadDirs...)
+	if len(rawUploadDirs) > 0 {
+		seen := make(map[string]bool, len(rawUploadDirs))
+		normalizedDirs := make([]string, 0, len(rawUploadDirs))
+		for _, dir := range rawUploadDirs {
+			if strings.TrimSpace(dir) == "" {
+				continue
+			}
+			resolved, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				return Config{}, fmt.Errorf("Browser UploadDir 无效: %w", err)
+			}
+			info, err := os.Stat(resolved)
+			if err != nil || !info.IsDir() {
+				return Config{}, errors.New("Browser UploadDir 必须是目录")
+			}
+			absDir, err := filepath.Abs(resolved)
+			if err != nil {
+				return Config{}, fmt.Errorf("Browser UploadDir 无效: %w", err)
+			}
+			if !seen[absDir] {
+				seen[absDir] = true
+				normalizedDirs = append(normalizedDirs, absDir)
+			}
 		}
-		info, err := os.Stat(resolved)
-		if err != nil || !info.IsDir() {
-			return Config{}, errors.New("Browser UploadDir 必须是目录")
+		config.UploadDirs = normalizedDirs
+		if len(normalizedDirs) > 0 {
+			config.UploadDir = normalizedDirs[0]
 		}
-		config.UploadDir = resolved
 	}
 	if config.DownloadDir == "" {
 		config.DownloadDir = config.Session.DownloadDir
@@ -268,6 +295,16 @@ func screenshotPath(directory, sessionID, pageID string, sequence uint64) (strin
 		return "", err
 	}
 	return filepath.Join(directory, fmt.Sprintf("%s-%s-%03d.png", sessionID, pageID, sequence)), nil
+}
+
+func (config Config) uploadDirs() []string {
+	if len(config.UploadDirs) > 0 {
+		return config.UploadDirs
+	}
+	if config.UploadDir != "" {
+		return []string{config.UploadDir}
+	}
+	return nil
 }
 
 // DevtoolsEnabled 返回宿主是否授权开发诊断。

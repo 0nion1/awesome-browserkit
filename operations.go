@@ -201,6 +201,9 @@ func (manager *Manager) Click(ctx context.Context, request ClickRequest) (ClickR
 	if err != nil {
 		return ClickResponse{}, err
 	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return ClickResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+	}
 	pointMode := request.Ref == ""
 	if pointMode {
 		if request.X == nil || request.Y == nil {
@@ -303,6 +306,9 @@ func (manager *Manager) Hover(ctx context.Context, request HoverRequest) (HoverR
 	if err != nil {
 		return HoverResponse{}, err
 	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return HoverResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+	}
 	hoverPage, ok := currentPage.page.(HoverPage)
 	if !ok {
 		return HoverResponse{}, browserError("hover_unsupported", "当前浏览器页面不支持真实指针悬停", "使用支持 BrowserKit HoverPage 的 Browser Factory", true)
@@ -345,6 +351,9 @@ func (manager *Manager) typeElement(ctx context.Context, request TypeRequest, re
 	current, currentPage, err := manager.get(ctx, request.SessionID, request.PageID)
 	if err != nil {
 		return TypeResponse{}, err
+	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return TypeResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
 	}
 	if request.Ref == "" || request.Revision == 0 {
 		return TypeResponse{}, errors.New("browserType 需要 ref 和 revision")
@@ -402,6 +411,9 @@ func (manager *Manager) SelectOption(ctx context.Context, request SelectOptionRe
 	current, currentPage, err := manager.get(ctx, request.SessionID, request.PageID)
 	if err != nil {
 		return SelectOptionResponse{}, err
+	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return SelectOptionResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
 	}
 	unlockInteraction, err := lockSessionInteraction(ctx, current)
 	if err != nil {
@@ -487,6 +499,9 @@ func (manager *Manager) Press(ctx context.Context, request PressRequest) (PressR
 	if err != nil {
 		return PressResponse{}, err
 	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return PressResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+	}
 	unlockInteraction, err := lockSessionInteraction(ctx, current)
 	if err != nil {
 		return PressResponse{}, err
@@ -527,6 +542,9 @@ func (manager *Manager) Scroll(ctx context.Context, request ScrollRequest) (Scro
 	current, currentPage, err := manager.get(ctx, request.SessionID, request.PageID)
 	if err != nil {
 		return ScrollResponse{}, err
+	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return ScrollResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
 	}
 	inputPage, ok := currentPage.page.(InputPage)
 	if !ok {
@@ -596,6 +614,9 @@ func (manager *Manager) Wait(ctx context.Context, request WaitRequest) (WaitResp
 	current, currentPage, err := manager.get(waitCtx, request.SessionID, request.PageID)
 	if err != nil {
 		return WaitResponse{}, err
+	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return WaitResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
 	}
 	if request.Condition == "" {
 		return WaitResponse{}, errors.New("browserWait 需要 condition")
@@ -731,6 +752,9 @@ func (manager *Manager) Evaluate(ctx context.Context, request EvaluateRequest) (
 	if err != nil {
 		return EvaluateResponse{}, err
 	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return EvaluateResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+	}
 	awaitPromise := true
 	if request.AwaitPromise != nil {
 		awaitPromise = *request.AwaitPromise
@@ -787,9 +811,12 @@ func (manager *Manager) Screenshot(ctx context.Context, request ScreenshotReques
 		}
 		screenshot.Format = "png"
 	}
-	path, err := manager.screenshotPath(current.id, currentPage.id, manager.sequence.Add(1))
-	if err != nil {
-		return ScreenshotResponse{}, err
+	var path string
+	if !manager.config.DisableScreenshotFile {
+		path, err = manager.screenshotPath(current.id, currentPage.id, manager.sequence.Add(1))
+		if err != nil {
+			return ScreenshotResponse{}, err
+		}
 	}
 	size := screenshotDimensions(screenshot.Data)
 	width := size.Width
@@ -814,8 +841,10 @@ func (manager *Manager) Screenshot(ctx context.Context, request ScreenshotReques
 		}
 		screenshot.Data = annotated
 	}
-	if err := os.WriteFile(path, screenshot.Data, 0o600); err != nil {
-		return ScreenshotResponse{}, err
+	if path != "" {
+		if err := os.WriteFile(path, screenshot.Data, 0o600); err != nil {
+			return ScreenshotResponse{}, err
+		}
 	}
 	size = screenshotDimensions(screenshot.Data)
 	width = size.Width

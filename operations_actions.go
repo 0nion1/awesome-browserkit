@@ -134,6 +134,9 @@ func (manager *Manager) SetChecked(ctx context.Context, request SetCheckedReques
 	if err != nil {
 		return SetCheckedResponse{}, err
 	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return SetCheckedResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
+	}
 	unlock, err := lockSessionInteraction(ctx, current)
 	if err != nil {
 		return SetCheckedResponse{}, err
@@ -203,6 +206,9 @@ func (manager *Manager) Drag(ctx context.Context, request DragRequest) (DragResp
 	current, currentPage, err := manager.get(ctx, request.SessionID, request.PageID)
 	if err != nil {
 		return DragResponse{}, err
+	}
+	if pendingPageDialog(currentPage.page) != nil {
+		return DragResponse{}, newError("dialog_open", "页面存在待处理弹窗", "调用 browserSnapshot 获取 dialog id，再使用 browserHandleDialog", true)
 	}
 	if sourcePoint {
 		current.mu.Lock()

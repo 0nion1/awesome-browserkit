@@ -136,3 +136,29 @@ func TestFailedLocalLaunchRemovesOwnedProfile(t *testing.T) {
 		t.Fatalf("启动失败后临时 profile 未清理：%v, %v", profiles, err)
 	}
 }
+
+func TestDisableBrowserBackgroundRequestsSetsQuietFlags(t *testing.T) {
+	launch := launcher.New()
+	profile := localBrowserProfile{dir: t.TempDir()}
+	profile.configureLauncher(launch)
+	disableBrowserBackgroundRequests(launch)
+
+	if !launch.Has("disable-background-networking") || !launch.Has("disable-component-update") || !launch.Has("disable-domain-reliability") || !launch.Has("disable-search-engine-choice-screen") || !launch.Has("no-pings") {
+		t.Fatalf("缺少禁用后台联网的基础参数：%v", launch.FormatArgs())
+	}
+	if launch.Get("component-updater") != "url-source=about:blank" || launch.Get("gaia-url") != "https://0.0.0.0:0" || launch.Get("google-base-url") != "https://0.0.0.0:0" || launch.Get("variations-server-url") != "https://0.0.0.0:0" {
+		t.Fatalf("组件更新或 Google 后台服务静音参数不正确：%v", launch.FormatArgs())
+	}
+	features, hasFeatures := launch.GetFlags("disable-features")
+	if !hasFeatures || len(features) != len(quietBrowserDisabledFeatures) {
+		t.Fatalf("disable-features 列表不符合预期：got=%v want=%v", features, quietBrowserDisabledFeatures)
+	}
+	for i, want := range quietBrowserDisabledFeatures {
+		if features[i] != want {
+			t.Fatalf("disable-features[%d]=%q want=%q", i, features[i], want)
+		}
+	}
+	if launch.Has("enable-automation") || launch.Has("disable-site-isolation-trials") {
+		t.Fatalf("不应恢复被 profile 移除的自动化或站点隔离参数：%v", launch.FormatArgs())
+	}
+}

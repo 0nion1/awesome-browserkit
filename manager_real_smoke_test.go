@@ -905,6 +905,7 @@ func TestRealBrowserHistoryRedirectToErrorPage(t *testing.T) {
 		_, _ = writer.Write([]byte(`<!doctype html><title>Dead</title><script>window.addEventListener('unload', function(){})</script>DEAD`))
 	})
 	mux.HandleFunc("/other", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Set-Cookie", "bfcache_bust=1; Path=/")
 		_, _ = writer.Write([]byte(`<!doctype html><title>Other</title>OTHER`))
 	})
 	server := httptest.NewServer(mux)
@@ -944,6 +945,7 @@ func TestRealBrowserHistoryIgnoresIframeSameDocumentEvents(t *testing.T) {
 		_, _ = writer.Write([]byte(`<!doctype html><title>Page A</title><script>window.addEventListener('unload', function(){})</script>A`))
 	})
 	mux.HandleFunc("/b", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Set-Cookie", "bfcache_bust=1; Path=/")
 		_, _ = writer.Write([]byte(`<!doctype html><title>Page B</title><iframe srcdoc="&lt;script&gt;setInterval(() =&gt; history.replaceState({}, '', '/a'), 20)&lt;/script&gt;"></iframe>B`))
 	})
 	server := httptest.NewServer(mux)
@@ -985,6 +987,7 @@ func TestRealBrowserHistoryIgnoresMainFrameReplaceState(t *testing.T) {
 		_, _ = writer.Write([]byte(`<!doctype html><title>Page A</title><script>window.addEventListener('unload', function(){})</script>A`))
 	})
 	mux.HandleFunc("/b", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Set-Cookie", "bfcache_bust=1; Path=/")
 		_, _ = writer.Write([]byte(`<!doctype html><title>Page B</title><script>setInterval(() => history.replaceState({}, '', location.href), 20)</script>B`))
 	})
 	server := httptest.NewServer(mux)

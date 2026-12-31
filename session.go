@@ -267,8 +267,8 @@ func NewSession(ctx context.Context, config SessionConfig) (result Session, err 
 		if config.DownloadDir == "" {
 			launch.Set("disable-downloads")
 		}
-		launch.Set("disable-background-networking").Set("disable-extensions")
-		launch.Set("no-first-run").Set("no-default-browser-check").Set("disable-popup-blocking")
+		disableBrowserBackgroundRequests(launch)
+		launch.Set("disable-extensions").Set("no-first-run").Set("no-default-browser-check").Set("disable-popup-blocking")
 		if len(config.InsecureDomains) > 0 {
 			launch.Set("unsafely-treat-insecure-origin-as-secure", strings.Join(config.InsecureDomains, ","))
 		}
